@@ -52,7 +52,10 @@ celdas = base.transform_filter("isValid(datum.casos)").mark_rect(
     cornerRadius=3, cursor="crosshair"
 ).encode(
     color=alt.Color(
-        "casos:Q", title="Casos", scale=alt.Scale(scheme="blues", domain=[0, maximo])
+        "casos:Q",
+        title="Casos",
+        scale=alt.Scale(scheme="blues", domain=[0, maximo]),
+        legend=alt.Legend(orient="bottom", gradientLength=100, tickCount=3),
     )
 )
 etiquetas = base.transform_filter("isValid(datum.casos)").mark_text(
