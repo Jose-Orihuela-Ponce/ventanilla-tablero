@@ -1,9 +1,8 @@
 import json
 from pathlib import Path
 
-import matplotlib.pyplot as plt
+import altair as alt
 import pandas as pd
-import seaborn as sns
 import streamlit as st
 
 
@@ -20,36 +19,60 @@ sectores = sorted({
     int(sector) for zona in referencia.values() for sector in zona["sectores"]
 })
 
-tabla = pd.DataFrame(index=zonas, columns=sectores, dtype=float)
-for zona in zonas:
-    detalle = seleccion["zonas"][zona]["sectores"]
-    for sector in referencia[zona]["sectores"]:
-        tabla.at[zona, int(sector)] = detalle.get(sector, 0)
-
-st.metric("Casos únicos con zona y sector", f'{seleccion["ubicados"]:,}'.replace(",", " "))
-st.subheader("Casos por zona y sector")
-fig, ax = plt.subplots(figsize=(8, 4), layout="constrained")
-ax.set_facecolor("#ededed")
-sns.heatmap(
-    tabla, ax=ax, cmap="Blues", vmin=0,
-    vmax=max(max(zona["sectores"].values()) for zona in referencia.values()),
-    annot=True, fmt=".0f", linewidths=0.5, cbar_kws={"label": "Casos únicos"},
+tabla = pd.DataFrame(
+    [
+        {
+            "zona": zona,
+            "sector": sector,
+            "casos": seleccion["zonas"][zona]["sectores"].get(str(sector), 0)
+            if str(sector) in referencia[zona]["sectores"] else None,
+        }
+        for zona in zonas
+        for sector in sectores
+    ]
 )
-ax.set(xlabel="Sector", ylabel="Zona")
-ax.tick_params(axis="both", labelrotation=0)
-st.pyplot(fig)
-plt.close(fig)
+tabla["detalle"] = tabla["casos"].map(
+    lambda casos: str(int(casos)) if pd.notna(casos) else "Sin registros"
+)
+
+st.metric("Casos con zona y sector", f'{seleccion["ubicados"]:,}'.replace(",", " "))
+st.subheader("Casos por zona y sector")
+maximo = max(max(zona["sectores"].values()) for zona in referencia.values())
+base = alt.Chart(tabla).encode(
+    x=alt.X("sector:O", sort=sectores, title="Sector", axis=alt.Axis(labelAngle=0)),
+    y=alt.Y("zona:N", sort=zonas, title="Zona"),
+    tooltip=[
+        alt.Tooltip("zona:N", title="Zona"),
+        alt.Tooltip("sector:O", title="Sector"),
+        alt.Tooltip("detalle:N", title="Casos"),
+    ],
+)
+fondo = base.mark_rect(color="#e5e7eb", cornerRadius=3)
+celdas = base.transform_filter("isValid(datum.casos)").mark_rect(
+    cornerRadius=3, cursor="crosshair"
+).encode(
+    color=alt.Color(
+        "casos:Q", title="Casos", scale=alt.Scale(scheme="blues", domain=[0, maximo])
+    )
+)
+etiquetas = base.transform_filter("isValid(datum.casos)").mark_text(
+    fontSize=13, fontWeight="bold", cursor="crosshair"
+).encode(
+    text=alt.Text("casos:Q", format="d"),
+    color=alt.condition(alt.datum.casos >= maximo * 0.55, alt.value("white"), alt.value("#142c46")),
+)
+st.altair_chart((fondo + celdas + etiquetas).properties(height=280), width="stretch")
 st.caption("El gris indica combinaciones de zona y sector sin registros en el conjunto completo.")
 
 st.subheader("Casos por zona")
 por_zona = pd.Series(
-    {zona: seleccion["zonas"][zona]["total"] for zona in zonas}, name="Casos únicos"
+    {zona: seleccion["zonas"][zona]["total"] for zona in zonas}, name="Casos"
 )
 st.bar_chart(por_zona, horizontal=True, sort=False)
 st.caption("Incluye casos con zona y sector.")
 
 st.subheader("Casos por mes")
 meses = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio"]
-por_mes = pd.Series(seleccion["meses"], index=meses, name="Casos únicos")
+por_mes = pd.Series(seleccion["meses"], index=meses, name="Casos")
 st.bar_chart(por_mes, sort=False)
 st.caption("Incluye casos con fecha aunque carezcan de zona o sector.")
